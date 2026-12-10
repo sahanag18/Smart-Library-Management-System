@@ -80,9 +80,8 @@ public final class BackendSmokeTest {
         }
 
         BorrowService borrowService = new BorrowService();
-        LocalDate issueDate = LocalDate.now();
+        LocalDate issueDate = LocalDate.now().minusDays(17);
         LocalDate normalDueDate = issueDate.plusDays(BorrowService.BORROWING_DAYS);
-        LocalDate overdueDueDate = issueDate.minusDays(3);
         borrowService.issueBook(foundStudent.getId(), testBook.getId(),
                 issueDate, normalDueDate);
 
@@ -96,7 +95,7 @@ public final class BackendSmokeTest {
         }
 
         ReturnService returnService = new ReturnService();
-        double fine = returnService.returnBook(borrowed.getId(), overdueDueDate);
+        double fine = returnService.returnBook(borrowed.getId());
         if (fine <= 0) {
             throw new AssertionError("Overdue fine calculation failed.");
         }

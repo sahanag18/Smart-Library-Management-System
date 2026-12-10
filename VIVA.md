@@ -20,7 +20,9 @@ Creates JDBC connections to `jdbc:sqlite:smart_library.db` and enables SQLite
 foreign-key enforcement.
 
 ### DatabaseInitializer
-Creates tables and default data if they do not already exist.
+Creates tables and default data if they do not already exist. It also
+idempotently repairs missing catalogue descriptions and generated cover
+metadata while preserving existing non-empty values.
 
 ### User, Admin and Student
 `User` is an abstract parent class containing shared account fields.
@@ -36,6 +38,10 @@ DAOs perform actual CRUD operations:
 - `BookDAO`
 - `BorrowDAO`
 - `FineDAO`
+- `ReservationDAO`
+- `NotificationDAO`
+- `DigitalResourceDAO`
+- `PurchaseCatalogueDAO`
 
 ### Service Classes
 Services contain validation and business rules:
@@ -87,6 +93,10 @@ JDBC provides the Java database API. `DriverManager.getConnection` opens the
 SQLite connection. `PreparedStatement` protects against SQL injection and binds
 parameters safely.
 
+Digital resources and external purchase items use separate catalogue tables.
+Opening a purchase item records the authenticated student and catalogue item in
+`purchase_history` without changing physical library stock.
+
 ## Borrowing Process
 The borrow transaction:
 1. Checks the student is eligible.
@@ -97,6 +107,10 @@ The borrow transaction:
 6. Commits both changes.
 
 If one step fails, the transaction is rolled back.
+
+Active reservations use a database uniqueness rule. Reservation cancellation
+and notification updates also require the authenticated student's ID, preventing
+cross-student updates.
 
 ## Returning and Fines
 The overdue days are the difference between the due date and return date.

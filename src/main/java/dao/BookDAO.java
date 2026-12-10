@@ -116,6 +116,19 @@ public class BookDAO {
         return books;
     }
 
+    public List<String> findCategories() throws Exception {
+        List<String> categories = new ArrayList<>();
+        String sql = "SELECT DISTINCT category FROM books ORDER BY category";
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql);
+             ResultSet result = statement.executeQuery()) {
+            while (result.next()) {
+                categories.add(result.getString("category"));
+            }
+        }
+        return categories;
+    }
+
     public boolean isbnExists(String isbn) throws Exception {
         String sql = "SELECT 1 FROM books WHERE LOWER(isbn) = LOWER(?)";
         try (Connection connection = DatabaseConnection.getConnection();

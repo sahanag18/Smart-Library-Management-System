@@ -36,12 +36,16 @@ overdue fines and reports. It uses JDBC and SQLite for persistent storage.
 - Book add, edit, search and delete operations.
 - Student search, edit and delete operations.
 - Available-book issue workflow.
-- Active-record return workflow.
+- Administrator "Return a Book" workflow with active-loan search by student
+  name, student ID, or book title.
 - Borrowing history search and filtering.
 - Pending and paid fine management.
 - Database-backed reports.
 - CSV export.
 - Administrator password change.
+- Student reservations and database-backed notifications.
+- Authorized digital-resource catalogue.
+- Separate external purchase catalogue with purchase history.
 - Secure logout.
 
 ## Project Architecture
@@ -76,6 +80,13 @@ Tables:
 - `books`
 - `borrow_records`
 - `fine_records`
+- `categories`
+- `reservations`
+- `notifications`
+- `library_settings`
+- `digital_resources`
+- `purchase_catalogue`
+- `purchase_history`
 
 Database relationships:
 
@@ -84,6 +95,10 @@ Database relationships:
 - `borrow_records.book_id` references `books.id`.
 - `fine_records.borrow_record_id` references `borrow_records.id`.
 - `fine_records.student_id` references `students.id`.
+- `reservations.student_id` and `reservations.book_id` reference the owning
+  student and catalogue book.
+- `purchase_history` records the authenticated student and purchase catalogue
+  item for each external purchase action.
 
 Foreign-key enforcement is enabled for every JDBC connection.
 
@@ -160,8 +175,11 @@ Passwords are stored as BCrypt hashes, not plaintext.
 11. Open borrowing history and reports.
 12. Export a CSV report.
 13. Logout and login as the seed student.
-14. Verify the student dashboard, borrowed books, history and profile.
-15. Close and restart the application to verify persistence.
+14. Verify the student dashboard, borrowed books, history, reservations,
+    notifications and profile.
+15. Open an authorized digital resource.
+16. Open a purchase catalogue item and verify purchase history persistence.
+17. Close and restart the application to verify persistence.
 
 ## Testing
 
@@ -179,7 +197,17 @@ Run the complete package build:
 
 Test coverage includes authentication, password hashing, book CRUD, student
 CRUD, book issuing and returning, fine calculations, duplicate records,
-invalid dates and duplicate returns.
+invalid dates, duplicate returns, reservation ownership, notification
+ownership, catalogue category/search coverage, digital resources and purchase
+history.
+
+The current catalogue contains 65 books. Database initialization repairs only
+missing descriptions/generated cover metadata and known corrupted Kannada seed
+labels; existing records and user-entered metadata are preserved.
+
+The automated GUI smoke test verifies that the main frames and panels can be
+constructed. Manual clicking of every Swing control should still be performed
+on the demonstration machine before presentation.
 
 ## Java Concepts Demonstrated
 

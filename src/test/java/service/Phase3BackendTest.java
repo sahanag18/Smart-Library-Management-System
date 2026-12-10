@@ -3,6 +3,10 @@ package service;
 import dao.BookDAO;
 import dao.BorrowDAO;
 import dao.FineDAO;
+import dao.NotificationDAO;
+import dao.ReservationDAO;
+import dao.DigitalResourceDAO;
+import dao.PurchaseCatalogueDAO;
 import dao.StudentDAO;
 import dao.UserDAO;
 import database.DatabaseConnection;
@@ -153,9 +157,8 @@ public class Phase3BackendTest {
         Book storedBook = findBookByIsbn(isbn);
 
         BorrowService borrowService = new BorrowService();
-        LocalDate issueDate = LocalDate.now();
+        LocalDate issueDate = LocalDate.now().minusDays(17);
         LocalDate dueDate = issueDate.plusDays(BorrowService.BORROWING_DAYS);
-        LocalDate overdueDueDate = issueDate.minusDays(3);
         borrowService.issueBook(storedStudent.getId(), storedBook.getId(),
                 issueDate, dueDate);
 
@@ -166,9 +169,14 @@ public class Phase3BackendTest {
         assertEquals(1, availableQuantity(storedBook.getId()));
 
         ReturnService returnService = new ReturnService();
-        double fine = returnService.returnBook(record.getId(), overdueDueDate);
+        double fine = returnService.returnBook(record.getId());
         assertEquals(15.0, fine);
         assertEquals(2, availableQuantity(storedBook.getId()));
+        BorrowRecord returned = new BorrowDAO().findById(record.getId());
+        assertNotNull(returned);
+        assertEquals("RETURNED", returned.getStatus());
+        assertEquals(LocalDate.now(), returned.getReturnDate());
+        assertEquals(15.0, returned.getFineAmount());
 
         FineDAO fineDAO = new FineDAO();
         FineRecord fineRecord = fineDAO.findAll().stream()
@@ -178,6 +186,9 @@ public class Phase3BackendTest {
         assertNotNull(fineRecord);
         assertEquals(15.0, fineRecord.getAmount());
         assertEquals("PENDING", fineRecord.getStatus());
+        assertTrue(new NotificationDAO().findByStudent(storedStudent.getId())
+                .stream().anyMatch(notification ->
+                        "RETURN_SUCCESS".equals(notification.type())));
 
         FineService fineService = new FineService();
         fineService.markPaid(fineRecord.getId());
@@ -187,6 +198,71 @@ public class Phase3BackendTest {
                 .orElseThrow();
         assertEquals("PAID", paid.getStatus());
         assertTrue(fineDAO.sumCollected() >= 15.0);
+    }
+
+    @Test
+    void normalReturnHasNoFineAndPersistsReturnDate() throws Exception {
+        String username = "phase3_" + suffix;
+        StudentService studentService = new StudentService();
+        Student student = createStudent();
+        studentService.register(student, username, "test1234");
+        Student storedStudent = findStudentByUsername(username);
+
+        BookService bookService = new BookService();
+        String isbn = "P3-NORMAL-" + suffix;
+        Book book = createBook(isbn);
+        bookService.addBook(book);
+        Book storedBook = findBookByIsbn(isbn);
+
+        LocalDate issueDate = LocalDate.now().minusDays(2);
+        new BorrowService().issueBook(storedStudent.getId(), storedBook.getId(),
+                issueDate, issueDate.plusDays(14));
+        BorrowRecord record = findLatestBorrow(
+                storedStudent.getId(), storedBook.getId());
+        assertNotNull(record);
+
+        double fine = new ReturnService().returnBook(record.getId());
+        assertEquals(0.0, fine);
+        BorrowRecord returned = new BorrowDAO().findById(record.getId());
+        assertEquals("RETURNED", returned.getStatus());
+        assertEquals(LocalDate.now(), returned.getReturnDate());
+        assertEquals(2, availableQuantity(storedBook.getId()));
+        assertEquals(1, new FineDAO().findAll().stream()
+                .filter(item -> item.getBorrowRecordId() == record.getId())
+                .count());
+    }
+
+    @Test
+    void duplicateAndInvalidReturnsAreRejected() throws Exception {
+        String username = "phase3_" + suffix;
+        StudentService studentService = new StudentService();
+        Student student = createStudent();
+        studentService.register(student, username, "test1234");
+        Student storedStudent = findStudentByUsername(username);
+
+        BookService bookService = new BookService();
+        String isbn = "P3-DUP-" + suffix;
+        Book book = createBook(isbn);
+        bookService.addBook(book);
+        Book storedBook = findBookByIsbn(isbn);
+
+        LocalDate issueDate = LocalDate.now().minusDays(10);
+        new BorrowService().issueBook(storedStudent.getId(), storedBook.getId(),
+                issueDate, issueDate.plusDays(14));
+        BorrowRecord record = findLatestBorrow(
+                storedStudent.getId(), storedBook.getId());
+
+        ReturnService returnService = new ReturnService();
+        double fine = returnService.returnBook(record.getId());
+        assertTrue(fine >= 0);
+        assertThrows(LibraryException.class,
+                () -> returnService.returnBook(record.getId()));
+        assertThrows(LibraryException.class,
+                () -> returnService.returnBook(-100));
+        long fineRows = new FineDAO().findAll().stream()
+                .filter(item -> item.getBorrowRecordId() == record.getId())
+                .count();
+        assertTrue(fineRows <= 1);
     }
 
     @Test
@@ -201,6 +277,75 @@ public class Phase3BackendTest {
         assertNotNull(fineDAO.findAll());
         assertTrue(fineDAO.sumPending() >= 0.0);
         assertTrue(fineDAO.sumCollected() >= 0.0);
+    }
+
+    @Test
+    void expandedCatalogueAndMigrationTablesAreAvailable() throws Exception {
+        BookDAO bookDAO = new BookDAO();
+        assertTrue(bookDAO.findAll().size() >= 60);
+        assertTrue(bookDAO.findCategories().containsAll(java.util.Set.of(
+                "Programming", "Data Structures and Algorithms",
+                "Artificial Intelligence", "Machine Learning",
+                "Database Management Systems", "Engineering",
+                "Career Development", "English Novels", "Kannada Literature")));
+        assertTrue(bookDAO.search("C++", "Programming").stream()
+                .anyMatch(book -> book.getTitle().contains("C++")));
+        assertTrue(bookDAO.search("Python", "Programming").stream()
+                .anyMatch(book -> book.getTitle().contains("Python")));
+        assertTrue(bookDAO.search("Artificial Intelligence", "Artificial Intelligence")
+                .stream().findAny().isPresent());
+        assertTrue(bookDAO.search("Samskara", "Kannada Literature").stream()
+                .anyMatch(book -> "Samskara".equals(book.getTitle())));
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement("""
+                     SELECT COUNT(*) AS total
+                     FROM books
+                     WHERE description IS NULL OR trim(description) = ''
+                        OR cover_path IS NULL OR trim(cover_path) = ''
+                     """);
+             ResultSet result = statement.executeQuery()) {
+            assertTrue(result.next());
+            assertEquals(0, result.getInt("total"));
+        }
+        assertTrue(new DigitalResourceDAO().findActive().size() >= 3);
+        assertTrue(new PurchaseCatalogueDAO().findActive().size() >= 60);
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement("""
+                     SELECT COUNT(*) AS total FROM sqlite_master
+                     WHERE type = 'table' AND name IN (
+                         'categories', 'reservations', 'notifications',
+                         'library_settings', 'digital_resources',
+                         'purchase_catalogue', 'purchase_history'
+                     )
+                     """);
+             ResultSet result = statement.executeQuery()) {
+            assertTrue(result.next());
+            assertEquals(7, result.getInt("total"));
+        }
+    }
+
+    @Test
+    void purchaseCatalogueRecordsStudentPurchase() throws Exception {
+        String username = "phase3_" + suffix;
+        StudentService studentService = new StudentService();
+        studentService.register(createStudent(), username, "test1234");
+        Student student = findStudentByUsername(username);
+        PurchaseCatalogueDAO.PurchaseItem item =
+                new PurchaseCatalogueDAO().findActive().get(0);
+
+        new PurchaseCatalogueDAO().recordPurchase(student.getId(), item.id());
+
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT COUNT(*) FROM purchase_history "
+                             + "WHERE student_id = ? AND purchase_item_id = ?")) {
+            statement.setInt(1, student.getId());
+            statement.setInt(2, item.id());
+            try (ResultSet result = statement.executeQuery()) {
+                assertTrue(result.next());
+                assertEquals(1, result.getInt(1));
+            }
+        }
     }
 
     @Test
@@ -262,13 +407,58 @@ public class Phase3BackendTest {
         assertNotNull(record);
 
         ReturnService returnService = new ReturnService();
-        returnService.returnBook(record.getId(), today.plusDays(14));
+        assertThrows(LibraryException.class,
+                () -> returnService.returnBook(0));
+        assertThrows(LibraryException.class,
+                () -> returnService.returnBook(Integer.MAX_VALUE));
+        returnService.returnBook(record.getId());
         LibraryException duplicateReturnError = assertThrows(
                 LibraryException.class,
-                () -> returnService.returnBook(
-                        record.getId(), today.plusDays(14)));
+                () -> returnService.returnBook(record.getId()));
         assertTrue(duplicateReturnError.getMessage()
                 .contains("already been returned"));
+        assertEquals(2, availableQuantity(book.getId()));
+        assertEquals(1, new NotificationDAO().findByStudent(student.getId())
+                .stream().filter(notification ->
+                        "RETURN_SUCCESS".equals(notification.type())).count());
+        assertEquals(1, new FineDAO().findAll().stream()
+                .filter(fine -> fine.getBorrowRecordId() == record.getId())
+                .count());
+    }
+
+    @Test
+    void reservationsAndNotificationsEnforceStudentOwnership() throws Exception {
+        String username = "phase3_" + suffix;
+        StudentService studentService = new StudentService();
+        studentService.register(createStudent(), username, "test1234");
+        Student student = findStudentByUsername(username);
+        Student otherStudent = createStudent();
+        otherStudent.setEmail("phase3_other_" + suffix + "@library.local");
+        studentService.register(otherStudent, "phase3_other_" + suffix, "test1234");
+        Student other = findStudentByUsername("phase3_other_" + suffix);
+
+        BookService bookService = new BookService();
+        String isbn = "P3-reservation-" + suffix;
+        bookService.addBook(createBook(isbn));
+        Book book = findBookByIsbn(isbn);
+
+        ReservationDAO reservations = new ReservationDAO();
+        reservations.reserve(student.getId(), book.getId());
+        assertThrows(Exception.class,
+                () -> reservations.reserve(student.getId(), book.getId()));
+        int reservationId = reservations.findByStudent(student.getId()).get(0).id();
+        assertThrows(Exception.class,
+                () -> reservations.cancel(reservationId, other.getId()));
+
+        reservations.cancel(reservationId, student.getId());
+
+        NotificationDAO notifications = new NotificationDAO();
+        notifications.create(student.getId(), "Test", "Test message", "TEST");
+        int notificationId = notifications.findByStudent(student.getId()).get(0).id();
+        assertThrows(Exception.class,
+                () -> notifications.markRead(notificationId, other.getId()));
+        notifications.markRead(notificationId, student.getId());
+        assertEquals(0, notifications.countUnread(student.getId()));
     }
 
     @Test

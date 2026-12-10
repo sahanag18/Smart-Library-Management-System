@@ -3,8 +3,10 @@ package ui;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.TableCellRenderer;
 import javax.swing.table.JTableHeader;
 import java.awt.*;
+import java.awt.event.ActionListener;
 
 public final class UITheme {
     public static final Color NAVY = new Color(18, 38, 63);
@@ -48,6 +50,35 @@ public final class UITheme {
         return button;
     }
 
+    public static JButton secondaryButton(String text) {
+        JButton button = new JButton(text);
+        button.setForeground(ROYAL);
+        button.setFont(new Font("Segoe UI Semibold", Font.BOLD, 13));
+        button.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(new Color(190, 210, 240)),
+                new EmptyBorder(8, 14, 8, 14)));
+        button.setFocusPainted(false);
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        return button;
+    }
+
+    public static JButton navigationButton(String glyph, String text,
+                                            ActionListener listener) {
+        JButton button = new JButton(text, new GlyphIcon(glyph));
+        button.setAlignmentX(Component.LEFT_ALIGNMENT);
+        button.setMaximumSize(new Dimension(206, 42));
+        button.setHorizontalAlignment(SwingConstants.LEFT);
+        button.setIconTextGap(10);
+        button.setBorder(new EmptyBorder(8, 12, 8, 12));
+        button.setContentAreaFilled(false);
+        button.setForeground(new Color(215, 225, 238));
+        button.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        button.setFocusPainted(false);
+        button.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        button.addActionListener(listener);
+        return button;
+    }
+
     public static JPanel card(int radius) {
         JPanel panel = new JPanel();
         panel.setBackground(CARD);
@@ -64,6 +95,13 @@ public final class UITheme {
         return label;
     }
 
+    public static JLabel subtitleLabel(String text) {
+        JLabel label = new JLabel(text);
+        label.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        label.setForeground(MUTED);
+        return label;
+    }
+
     public static void styleTable(JTable table) {
         table.setRowHeight(36);
         table.setFont(new Font("Segoe UI", Font.PLAIN, 13));
@@ -74,11 +112,39 @@ public final class UITheme {
         header.setForeground(TEXT);
         header.setReorderingAllowed(false);
 
-        DefaultTableCellRenderer centerRenderer = new DefaultTableCellRenderer();
-        centerRenderer.setHorizontalAlignment(SwingConstants.CENTER);
+        DefaultTableCellRenderer cellRenderer = new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable table, Object value,
+                                                            boolean selected, boolean focused,
+                                                            int row, int column) {
+                Component component = super.getTableCellRendererComponent(
+                        table, value, selected, focused, row, column);
+                setHorizontalAlignment(SwingConstants.LEFT);
+                if (!selected) {
+                    component.setBackground(row % 2 == 0
+                            ? Color.WHITE : new Color(249, 251, 254));
+                    component.setForeground(TEXT);
+                }
+                return component;
+            }
+        };
         for (int i = 0; i < table.getColumnCount(); i++) {
-            table.getColumnModel().getColumn(i).setCellRenderer(centerRenderer);
+            table.getColumnModel().getColumn(i).setCellRenderer(cellRenderer);
         }
+    }
+
+    public static TableCellRenderer bookCoverRenderer() {
+        return (table, value, selected, focused, row, column) -> {
+            JLabel cover = new JLabel(initials(value == null ? "" : value.toString()),
+                    SwingConstants.CENTER);
+            cover.setOpaque(true);
+            cover.setForeground(Color.WHITE);
+            cover.setFont(new Font("Segoe UI Semibold", Font.BOLD, 11));
+            cover.setBackground(new Color(55 + (row * 17) % 70,
+                    92 + (row * 13) % 70, 145 + (row * 9) % 65));
+            cover.setBorder(new EmptyBorder(6, 8, 6, 8));
+            return cover;
+        };
     }
 
     public static void showError(Component parent, String message) {
@@ -89,5 +155,51 @@ public final class UITheme {
     public static void showSuccess(Component parent, String message) {
         JOptionPane.showMessageDialog(parent, message, "Smart Library",
                 JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    private static final class GlyphIcon implements Icon {
+        private final String glyph;
+
+        private GlyphIcon(String glyph) {
+            this.glyph = glyph;
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 24;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 24;
+        }
+
+        @Override
+        public void paintIcon(Component component, Graphics graphics, int x, int y) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                    RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(new Color(53, 91, 135));
+            g.fillRoundRect(x, y, 24, 24, 8, 8);
+            g.setColor(Color.WHITE);
+            g.setFont(new Font("Segoe UI Semibold", Font.BOLD, 11));
+            FontMetrics metrics = g.getFontMetrics();
+            int textX = x + (24 - metrics.stringWidth(glyph)) / 2;
+            int textY = y + (24 - metrics.getHeight()) / 2 + metrics.getAscent();
+            g.drawString(glyph, textX, textY);
+            g.dispose();
+        }
+
+    }
+
+    private static String initials(String title) {
+        String[] words = title.trim().split("\\s+");
+        if (words.length == 0 || title.isBlank()) {
+            return "BK";
+        }
+        if (words.length == 1) {
+            return words[0].substring(0, Math.min(2, words[0].length())).toUpperCase();
+        }
+        return (words[0].charAt(0) + words[1].substring(0, 1)).toUpperCase();
     }
 }

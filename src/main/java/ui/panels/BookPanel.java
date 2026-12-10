@@ -1,5 +1,6 @@
 package ui.panels;
 
+import dao.BookDAO;
 import exception.LibraryException;
 import model.Book;
 import service.BookService;
@@ -13,10 +14,9 @@ import java.util.List;
 
 public class BookPanel extends JPanel {
     private final BookService bookService = new BookService();
+    private final BookDAO bookDAO = new BookDAO();
     private final JTextField searchField = new JTextField();
-    private final JComboBox<String> categoryFilter =
-            new JComboBox<>(new String[]{"All", "Computer Science", "Fiction", "Science",
-                    "History", "Mathematics", "Business", "Other"});
+    private final JComboBox<String> categoryFilter = new JComboBox<>();
     private final DefaultTableModel model =
             new DefaultTableModel(new Object[]{
                     "ID", "ISBN", "Title", "Author", "Category",
@@ -73,7 +73,24 @@ public class BookPanel extends JPanel {
             }
         });
         delete.addActionListener(event -> deleteSelected());
+        loadCategories();
         refresh();
+    }
+
+    private void loadCategories() {
+        Object selected = categoryFilter.getSelectedItem();
+        categoryFilter.removeAllItems();
+        categoryFilter.addItem("All");
+        try {
+            for (String category : bookDAO.findCategories()) {
+                categoryFilter.addItem(category);
+            }
+            if (selected != null) {
+                categoryFilter.setSelectedItem(selected);
+            }
+        } catch (Exception ex) {
+            UITheme.showError(this, "Could not load book categories.");
+        }
     }
 
     public final void refresh() {
@@ -187,6 +204,7 @@ public class BookPanel extends JPanel {
                 }
                 dialog.dispose();
                 UITheme.showSuccess(this, "Book saved successfully.");
+                loadCategories();
                 refresh();
             } catch (NumberFormatException ex) {
                 UITheme.showError(dialog, "Year and quantities must be numbers.");

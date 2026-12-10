@@ -34,7 +34,14 @@ public class BorrowDAO {
                  PreparedStatement update =
                          connection.prepareStatement(
                                  "UPDATE books SET available_quantity = available_quantity - 1 "
-                                         + "WHERE id = ? AND available_quantity > 0")) {
+                                         + "WHERE id = ? AND available_quantity > 0");
+                 PreparedStatement notification =
+                         connection.prepareStatement("""
+                                 INSERT INTO notifications(
+                                     student_id, title, message, notification_type, is_read, created_at
+                                 ) VALUES (?, 'Borrowing confirmed',
+                                     'The book was issued successfully.', 'BORROW_SUCCESS', 0, ?)
+                                 """)) {
                 student.setInt(1, studentId);
                 try (ResultSet studentResult = student.executeQuery()) {
                     if (!studentResult.next() || studentResult.getInt("eligible") != 1) {
@@ -66,6 +73,9 @@ public class BorrowDAO {
                 if (update.executeUpdate() != 1) {
                     throw new Exception("Could not update book quantity.");
                 }
+                notification.setInt(1, studentId);
+                notification.setString(2, java.time.LocalDateTime.now().toString());
+                notification.executeUpdate();
                 connection.commit();
             } catch (Exception ex) {
                 connection.rollback();
@@ -95,6 +105,34 @@ public class BorrowDAO {
                                  INSERT INTO fine_records(borrow_record_id, student_id, amount, status)
                                  SELECT id, student_id, ?, CASE WHEN ? > 0 THEN 'PENDING' ELSE 'PAID' END
                                  FROM borrow_records WHERE id = ?
+                                 """);
+                 PreparedStatement returnNotification =
+                         connection.prepareStatement("""
+                                 INSERT INTO notifications(
+                                     student_id, title, message, notification_type, is_read, created_at
+                                 )
+                                 SELECT student_id, 'Return confirmed',
+                                        'The book was returned successfully.', 'RETURN_SUCCESS', 0, ?
+                                 FROM borrow_records WHERE id = ?
+                                 """);
+                 PreparedStatement reservation =
+                         connection.prepareStatement("""
+                                 SELECT id, student_id FROM reservations
+                                 WHERE book_id = ? AND status = 'WAITING'
+                                 ORDER BY reservation_date, id LIMIT 1
+                                 """);
+                 PreparedStatement markAvailable =
+                         connection.prepareStatement("""
+                                 UPDATE reservations SET status = 'AVAILABLE'
+                                 WHERE id = ? AND status = 'WAITING'
+                                 """);
+                 PreparedStatement reservationNotification =
+                         connection.prepareStatement("""
+                                 INSERT INTO notifications(
+                                     student_id, title, message, notification_type, is_read, created_at
+                                 ) VALUES (?, 'Reservation available',
+                                           'A reserved book is now available for borrowing.',
+                                           'RESERVATION_AVAILABLE', 0, ?)
                                  """)) {
                 record.setInt(1, borrowId);
                 int bookId;
@@ -116,12 +154,31 @@ public class BorrowDAO {
                 }
 
                 updateBook.setInt(1, bookId);
-                updateBook.executeUpdate();
+                if (updateBook.executeUpdate() != 1) {
+                    throw new Exception("Could not restore book quantity.");
+                }
 
                 fine.setDouble(1, fineAmount);
                 fine.setDouble(2, fineAmount);
                 fine.setInt(3, borrowId);
                 fine.executeUpdate();
+                returnNotification.setString(1, java.time.LocalDateTime.now().toString());
+                returnNotification.setInt(2, borrowId);
+                returnNotification.executeUpdate();
+
+                reservation.setInt(1, bookId);
+                try (ResultSet reservationResult = reservation.executeQuery()) {
+                    if (reservationResult.next()) {
+                        int reservationId = reservationResult.getInt("id");
+                        int reservationStudentId = reservationResult.getInt("student_id");
+                        markAvailable.setInt(1, reservationId);
+                        markAvailable.executeUpdate();
+                        reservationNotification.setInt(1, reservationStudentId);
+                        reservationNotification.setString(
+                                2, java.time.LocalDateTime.now().toString());
+                        reservationNotification.executeUpdate();
+                    }
+                }
                 connection.commit();
             } catch (Exception ex) {
                 connection.rollback();
