@@ -222,3 +222,29 @@ on the demonstration machine before presentation.
 - Try/catch/finally and try-with-resources.
 - Database transactions.
 - Swing workers for login and registration operations.
+
+## 📸 Application Screenshots
+
+### Login Page
+![Login Page](screenshots/SL%20login%20page.png)
+
+### Student Dashboard
+![Student Dashboard](screenshots/SL%20Dashboard.png)
+
+### Digital Library
+![Digital Library](screenshots/SL%20Digital%20Library.png)
+
+### Browse Books
+![Browse Books](screenshots/SL%20Browsing%20page.png)
+
+### Borrowed Books
+![Borrowed Books](screenshots/SL%20Borrowed%20books.png)
+
+### Purchased Books
+![Purchased Books](screenshots/SL%20Purchased%20books.png)
+
+### Reservation Page
+![Reservation Page](screenshots/SL%20Reservation.png)
+
+### Profile Page
+![Profile Page](screenshots/SL%20Profile%20page.png)
