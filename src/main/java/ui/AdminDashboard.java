@@ -38,20 +38,20 @@ public class AdminDashboard extends JFrame {
         setLayout(new BorderLayout());
 
         add(createSidebar(), BorderLayout.WEST);
-        add(createTopBar(), BorderLayout.NORTH);
+        add(createTopBar(user), BorderLayout.NORTH);
 
         content.setBackground(UITheme.BACKGROUND);
         content.setBorder(new EmptyBorder(18, 20, 18, 20));
         content.add(dashboardPanel, "Dashboard");
         content.add(new BookPanel(), "Book Management");
         content.add(new StudentPanel(), "Student Management");
-        content.add(new IssueBookPanel(), "Issue Books");
-        content.add(new ReturnBookPanel(this::refreshAfterReturn), "Return a Book");
+        content.add(new IssueBookPanel(), "Issue Book");
+        content.add(new ReturnBookPanel(this::refreshAfterReturn), "Return Book");
         content.add(historyPanel, "Borrowing History");
         content.add(finePanel, "Fine Management");
         content.add(new ReportsPanel(), "Reports");
         content.add(createReservationsPanel(), "Reservations");
-        content.add(createDigitalResourcesPanel(), "Digital Resources");
+        content.add(createDigitalResourcesPanel(), "Digital Library");
         content.add(createPurchaseCataloguePanel(), "Purchase Catalogue");
         content.add(createSettingsPanel(user), "Settings");
         add(content, BorderLayout.CENTER);
@@ -72,15 +72,14 @@ public class AdminDashboard extends JFrame {
         sidebar.add(brand);
 
         String[] items = {
-                "Dashboard", "Return a Book", "Book Management",
-                "Student Management", "Issue Books", "Borrowing History",
-                "Fine Management", "Reports",
-                "Reservations", "Digital Resources", "Purchase Catalogue",
-                "Settings", "Logout"
+                "Dashboard", "Book Management", "Student Management",
+                "Issue Book", "Return Book", "Borrowing History",
+                "Fine Management", "Digital Library", "Reservations",
+                "Purchase Catalogue", "Reports", "Settings", "Logout"
         };
         String[] icons = {
-                "D", "R", "B", "S", "I", "H",
-                "F", "A", "Q", "L", "P", "G", "X"
+                "D", "B", "S", "I", "R", "H",
+                "F", "L", "Q", "P", "A", "G", "X"
         };
         for (int index = 0; index < items.length; index++) {
             String item = items[index];
@@ -106,10 +105,10 @@ public class AdminDashboard extends JFrame {
                                 && "Student Management".equals(item)) {
                             ((StudentPanel) component).refresh();
                         } else if (component instanceof IssueBookPanel
-                                && "Issue Books".equals(item)) {
+                                && "Issue Book".equals(item)) {
                             ((IssueBookPanel) component).refreshChoices();
                         } else if (component instanceof ReturnBookPanel
-                                && "Return a Book".equals(item)) {
+                                && "Return Book".equals(item)) {
                             ((ReturnBookPanel) component).refresh();
                         } else if (component instanceof HistoryPanel
                                 && "Borrowing History".equals(item)) {
@@ -144,7 +143,7 @@ public class AdminDashboard extends JFrame {
         finePanel.refresh();
     }
 
-    private JPanel createTopBar() {
+    private JPanel createTopBar(User user) {
         JPanel top = new JPanel(new BorderLayout());
         top.setPreferredSize(new Dimension(0, 64));
         top.setBackground(Color.WHITE);
@@ -167,7 +166,7 @@ public class AdminDashboard extends JFrame {
 
         JPanel profile = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 8));
         profile.setOpaque(false);
-        profile.add(new JLabel("Administrator"));
+        profile.add(new JLabel(user.getDisplayName()));
         JLabel avatar = new JLabel("A", SwingConstants.CENTER);
         avatar.setPreferredSize(new Dimension(34, 34));
         avatar.setOpaque(true);
@@ -227,7 +226,7 @@ public class AdminDashboard extends JFrame {
     private JPanel createDigitalResourcesPanel() {
         JPanel panel = new JPanel(new BorderLayout(10, 10));
         panel.setBackground(UITheme.BACKGROUND);
-        panel.add(UITheme.titleLabel("Digital Resources"), BorderLayout.NORTH);
+        panel.add(UITheme.titleLabel("Digital Library"), BorderLayout.NORTH);
         DefaultTableModel model = new DefaultTableModel(
                 new Object[]{"Title", "Author", "Category", "Language", "Status"}, 0);
         JTable table = new JTable(model);
@@ -287,7 +286,16 @@ public class AdminDashboard extends JFrame {
         card.add(Box.createVerticalStrut(10));
         card.add(new JLabel("Borrowing limit: 5 books"));
         card.add(Box.createVerticalStrut(10));
-        card.add(new JLabel("Fine: $5 per overdue day"));
+        JLabel fineSetting = new JLabel();
+        try {
+            fineSetting.setText(String.format("Fine: $%.2f per overdue day",
+                    new service.ReturnService().getFinePerOverdueDay()));
+        } catch (Exception ex) {
+            fineSetting.setText("Fine setting unavailable");
+            UITheme.showError(panel,
+                    "Could not load the fine setting: " + ex.getMessage());
+        }
+        card.add(fineSetting);
         card.add(Box.createVerticalStrut(18));
         card.add(new JLabel("Change administrator password"));
         JPasswordField password = new JPasswordField();

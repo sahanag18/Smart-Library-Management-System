@@ -12,6 +12,8 @@ import java.sql.ResultSet;
 import database.DatabaseConnection;
 
 import java.util.LinkedHashMap;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 public class ReportService {
@@ -56,6 +58,36 @@ public class ReportService {
         } catch (Exception ex) {
             throw new LibraryException("Could not load category totals.", ex);
         }
+    }
+
+    public List<CategorySummary> getCategoryAvailability() throws LibraryException {
+        String sql = """
+                SELECT category, COUNT(*) AS titles,
+                       COALESCE(SUM(total_quantity), 0) AS total_copies,
+                       COALESCE(SUM(available_quantity), 0) AS available_copies
+                FROM books
+                GROUP BY category
+                ORDER BY category
+                """;
+        List<CategorySummary> categories = new ArrayList<>();
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql);
+             ResultSet result = statement.executeQuery()) {
+            while (result.next()) {
+                categories.add(new CategorySummary(
+                        result.getString("category"),
+                        result.getInt("titles"),
+                        result.getInt("total_copies"),
+                        result.getInt("available_copies")));
+            }
+            return categories;
+        } catch (Exception ex) {
+            throw new LibraryException("Could not load catalogue availability.", ex);
+        }
+    }
+
+    public record CategorySummary(String category, int titles, int totalCopies,
+                                  int availableCopies) {
     }
 
     private int countOverdue() throws Exception {

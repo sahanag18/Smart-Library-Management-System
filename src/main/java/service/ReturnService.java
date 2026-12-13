@@ -26,13 +26,21 @@ public class ReturnService {
                 throw new InvalidOperationException("This book has already been returned.");
             }
             long overdueDays = DateUtil.overdueDays(record.getDueDate(), returnDate);
-            double fineAmount = overdueDays * FINE_PER_OVERDUE_DAY;
+            double fineAmount = overdueDays * borrowDAO.getFinePerDay();
             borrowDAO.returnBook(borrowId, returnDate, fineAmount);
             return fineAmount;
         } catch (LibraryException ex) {
             throw ex;
         } catch (Exception ex) {
             throw new LibraryException(ex.getMessage(), ex);
+        }
+    }
+
+    public double getFinePerOverdueDay() throws LibraryException {
+        try {
+            return borrowDAO.getFinePerDay();
+        } catch (Exception ex) {
+            throw new LibraryException("Could not load the library fine setting.", ex);
         }
     }
 

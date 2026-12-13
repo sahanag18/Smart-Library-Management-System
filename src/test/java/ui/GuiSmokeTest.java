@@ -48,7 +48,7 @@ public class GuiSmokeTest {
                 AdminDashboard adminDashboard = new AdminDashboard(admin);
                 assertNotNull(adminDashboard);
                 JButton returnNavigation = findButton(
-                        adminDashboard, "Return a Book");
+                        adminDashboard, "Return Book");
                 assertNotNull(returnNavigation);
                 returnNavigation.doClick();
                 ReturnBookPanel returnPanel =

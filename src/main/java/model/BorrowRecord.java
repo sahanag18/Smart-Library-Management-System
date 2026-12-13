@@ -8,6 +8,7 @@ public class BorrowRecord implements Identifiable {
     private String studentName;
     private int bookId;
     private String bookTitle;
+    private String bookAuthor;
     private LocalDate issueDate;
     private LocalDate dueDate;
     private LocalDate returnDate;
@@ -66,6 +67,14 @@ public class BorrowRecord implements Identifiable {
 
     public void setBookTitle(String bookTitle) {
         this.bookTitle = bookTitle;
+    }
+
+    public String getBookAuthor() {
+        return bookAuthor;
+    }
+
+    public void setBookAuthor(String bookAuthor) {
+        this.bookAuthor = bookAuthor;
     }
 
     public LocalDate getIssueDate() {

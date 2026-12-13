@@ -27,6 +27,7 @@ public class StudentDashboard extends JFrame {
     private final CardLayout layout = new CardLayout();
     private final JPanel content = new JPanel(layout);
     private final Student student;
+    private JPanel studentDashboard;
 
     public StudentDashboard(User user, Student student) {
         super("Smart Library - Student");
@@ -45,7 +46,8 @@ public class StudentDashboard extends JFrame {
 
         content.setBackground(UITheme.BACKGROUND);
         content.setBorder(new EmptyBorder(18, 20, 18, 20));
-        content.add(createDashboard(), "Dashboard");
+        studentDashboard = createDashboard();
+        content.add(studentDashboard, "Dashboard");
         content.add(createBrowsePanel("Browse Books"), "Browse Books");
         content.add(createBrowsePanel("Search Books"), "Search Books");
         content.add(createBorrowedPanel(), "My Borrowed Books");
@@ -82,12 +84,15 @@ public class StudentDashboard extends JFrame {
         for (int index = 0; index < items.length; index++) {
             String item = items[index];
             JButton button = UITheme.navigationButton(icons[index], item, event -> {
-            if ("Logout".equals(item)) {
+                if ("Logout".equals(item)) {
                     dispose();
                     new LoginFrame().setVisible(true);
-            } else {
+                } else if ("Dashboard".equals(item)) {
+                    refreshDashboard();
                     layout.show(content, item);
-            }
+                } else {
+                    layout.show(content, item);
+                }
             });
             sidebar.add(button);
             sidebar.add(Box.createVerticalStrut(4));
@@ -96,40 +101,205 @@ public class StudentDashboard extends JFrame {
     }
 
     private JPanel createDashboard() {
-        JPanel panel = new JPanel(new BorderLayout(14, 14));
-        panel.setBackground(UITheme.BACKGROUND);
+        JPanel dashboard = new JPanel(new BorderLayout(0, 14));
+        dashboard.setBackground(UITheme.BACKGROUND);
         JPanel header = new JPanel();
         header.setOpaque(false);
-        header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
-        header.add(UITheme.titleLabel("Welcome, " + student.getFullName()));
-        header.add(Box.createVerticalStrut(4));
-        header.add(UITheme.subtitleLabel(
-                "Your engineering library at a glance. Find, borrow and learn."));
-        panel.add(header, BorderLayout.NORTH);
+        header.setLayout(new BorderLayout(12, 0));
+        JPanel welcome = new JPanel();
+        welcome.setOpaque(false);
+        welcome.setLayout(new BoxLayout(welcome, BoxLayout.Y_AXIS));
+        welcome.add(UITheme.titleLabel("Welcome, " + student.getFullName()));
+        welcome.add(Box.createVerticalStrut(4));
+        welcome.add(UITheme.subtitleLabel("Student ID " + student.getId()
+                + "  ·  " + LocalDate.now().format(
+                        java.time.format.DateTimeFormatter.ofPattern("EEEE, dd MMM yyyy"))));
+        header.add(welcome, BorderLayout.WEST);
+        JButton notifications = UITheme.secondaryButton("Notifications");
+        notifications.addActionListener(event -> layout.show(content, "Notifications"));
+        try {
+            int unread = new NotificationDAO().countUnread(student.getId());
+            notifications.setText(unread > 0
+                    ? "Notifications  •  " + unread + " new" : "Notifications");
+        } catch (Exception ex) {
+            UITheme.showError(this, "Could not load notification status: " + ex.getMessage());
+        }
+        header.add(notifications, BorderLayout.EAST);
+        dashboard.add(header, BorderLayout.NORTH);
+
+        JPanel sections = new JPanel();
+        sections.setOpaque(false);
+        sections.setLayout(new BoxLayout(sections, BoxLayout.Y_AXIS));
         JPanel cards = new JPanel(new GridLayout(1, 4, 12, 12));
         cards.setOpaque(false);
+        cards.setAlignmentX(Component.LEFT_ALIGNMENT);
+        cards.setMaximumSize(new Dimension(Integer.MAX_VALUE, 125));
         try {
             int available = new BookDAO().countAvailable();
             List<BorrowRecord> records = new BorrowService().findByStudent(student.getId());
-            long borrowed = records.stream().filter(r -> "BORROWED".equals(r.getStatus())).count();
-            long overdue = records.stream()
-                    .filter(r -> "BORROWED".equals(r.getStatus())
-                            && r.getDueDate() != null
-                            && r.getDueDate().isBefore(LocalDate.now()))
-                    .count();
+            long borrowed = records.stream()
+                    .filter(record -> "BORROWED".equals(record.getStatus())).count();
             double fines = new FineService().findAll().stream()
-                    .filter(f -> f.getStudentId() == student.getId()
-                            && "PENDING".equals(f.getStatus()))
-                    .mapToDouble(f -> f.getAmount()).sum();
+                    .filter(fine -> fine.getStudentId() == student.getId()
+                            && "PENDING".equals(fine.getStatus()))
+                    .mapToDouble(fine -> fine.getAmount()).sum();
+            long reservations = new ReservationDAO().findByStudent(student.getId()).stream()
+                    .filter(row -> "WAITING".equals(row.status())
+                            || "AVAILABLE".equals(row.status())).count();
+            cards.add(statCard("Currently Borrowed", String.valueOf(borrowed), UITheme.ROYAL));
             cards.add(statCard("Available Books", String.valueOf(available), UITheme.GREEN));
-            cards.add(statCard("Borrowed", String.valueOf(borrowed), UITheme.ROYAL));
-            cards.add(statCard("Overdue", String.valueOf(overdue), UITheme.ORANGE));
+            cards.add(statCard("Pending Reservations", String.valueOf(reservations), UITheme.ORANGE));
             cards.add(statCard("Outstanding Fines", String.format("$%.2f", fines), UITheme.RED));
+
+            sections.add(cards);
+            sections.add(Box.createVerticalStrut(14));
+            JPanel quickActions = createQuickActions();
+            quickActions.setAlignmentX(Component.LEFT_ALIGNMENT);
+            sections.add(quickActions);
+            sections.add(Box.createVerticalStrut(14));
+
+            DefaultTableModel borrowedModel = new DefaultTableModel(
+                    new Object[]{"Book Title", "Author", "Issue Date", "Due Date", "Status"}, 0) {
+                @Override
+                public boolean isCellEditable(int row, int column) {
+                    return false;
+                }
+            };
+            DefaultTableModel activityModel = new DefaultTableModel(
+                    new Object[]{"Activity", "Book", "Date", "Status"}, 0) {
+                @Override
+                public boolean isCellEditable(int row, int column) {
+                    return false;
+                }
+            };
+            LocalDate today = LocalDate.now();
+            for (BorrowRecord record : records) {
+                String state = "RETURNED".equals(record.getStatus()) ? "Returned"
+                        : record.getDueDate().isBefore(today) ? "Overdue"
+                        : record.getDueDate().isEqual(today) ? "Due Today"
+                        : java.time.temporal.ChronoUnit.DAYS.between(
+                                today, record.getDueDate()) <= 3 ? "Due Soon" : "Borrowed";
+                if ("BORROWED".equals(record.getStatus())) {
+                    borrowedModel.addRow(new Object[]{
+                            record.getBookTitle(), record.getBookAuthor(),
+                            record.getIssueDate(), record.getDueDate(), state
+                    });
+                }
+                activityModel.addRow(new Object[]{
+                        "Borrowing", record.getBookTitle(), record.getIssueDate(), state
+                });
+            }
+            List<ReservationDAO.ReservationRow> reservationRows =
+                    new ReservationDAO().findByStudent(student.getId());
+            for (ReservationDAO.ReservationRow reservation : reservationRows) {
+                activityModel.addRow(new Object[]{
+                        "Reservation", reservation.title(), reservation.reservationDate(),
+                        reservation.status()
+                });
+            }
+            activityModel.getDataVector().sort((first, second) ->
+                    String.valueOf(second.get(2)).compareTo(String.valueOf(first.get(2))));
+            JTable borrowedTable = new JTable(borrowedModel);
+            JTable activityTable = new JTable(activityModel);
+            UITheme.styleTable(borrowedTable);
+            UITheme.styleTable(activityTable);
+            borrowedTable.setAutoCreateRowSorter(true);
+            activityTable.setAutoCreateRowSorter(true);
+            borrowedTable.setDefaultRenderer(Object.class,
+                    new BorrowStatusRenderer(4));
+            JPanel recent = new JPanel(new GridLayout(1, 2, 12, 12));
+            recent.setOpaque(false);
+            recent.setAlignmentX(Component.LEFT_ALIGNMENT);
+            recent.setPreferredSize(new Dimension(900, 270));
+            recent.setMaximumSize(new Dimension(Integer.MAX_VALUE, 270));
+            recent.add(studentTableCard("Current Borrowed Books", borrowedTable));
+            recent.add(studentTableCard("Recent Activities", activityTable));
+            sections.add(recent);
         } catch (Exception ex) {
-            cards.add(statCard("Status", "Database unavailable", UITheme.RED));
+            UITheme.showError(this, "Could not load student dashboard: " + ex.getMessage());
+            cards.add(statCard("Dashboard", "Unavailable", UITheme.RED));
         }
-        panel.add(cards, BorderLayout.CENTER);
+        JScrollPane scroll = new JScrollPane(sections);
+        scroll.setBorder(null);
+        scroll.getViewport().setBackground(UITheme.BACKGROUND);
+        scroll.getVerticalScrollBar().setUnitIncrement(18);
+        dashboard.add(scroll, BorderLayout.CENTER);
+        return dashboard;
+    }
+
+    private void refreshDashboard() {
+        content.remove(studentDashboard);
+        studentDashboard = createDashboard();
+        content.add(studentDashboard, "Dashboard");
+        content.revalidate();
+        content.repaint();
+    }
+
+    private JPanel createQuickActions() {
+        JPanel panel = UITheme.card(14);
+        panel.setLayout(new BorderLayout(0, 10));
+        JLabel title = new JLabel("Quick Actions");
+        title.setFont(new Font("Segoe UI Semibold", Font.BOLD, 15));
+        title.setForeground(UITheme.TEXT);
+        panel.add(title, BorderLayout.NORTH);
+        JPanel actions = new JPanel(new GridLayout(2, 4, 8, 8));
+        actions.setOpaque(false);
+        String[][] links = {
+                {"Browse Books", "Browse Books"}, {"Search Books", "Search Books"},
+                {"My Borrowed Books", "My Borrowed Books"},
+                {"Borrowing History", "Borrowing History"},
+                {"Reserve Books", "Browse Books"}, {"Digital Library", "Digital Library"},
+                {"Purchase Catalogue", "Purchase Books"}, {"My Profile", "My Profile"}
+        };
+        for (String[] link : links) {
+            JButton action = UITheme.secondaryButton(link[0]);
+            action.addActionListener(event -> layout.show(content, link[1]));
+            actions.add(action);
+        }
+        panel.add(actions, BorderLayout.CENTER);
+        panel.setAlignmentX(Component.LEFT_ALIGNMENT);
         return panel;
+    }
+
+    private JPanel studentTableCard(String title, JTable table) {
+        JPanel card = UITheme.card(14);
+        card.setLayout(new BorderLayout(0, 8));
+        JLabel heading = new JLabel(title);
+        heading.setFont(new Font("Segoe UI Semibold", Font.BOLD, 15));
+        heading.setForeground(UITheme.TEXT);
+        card.add(heading, BorderLayout.NORTH);
+        card.add(new JScrollPane(table), BorderLayout.CENTER);
+        return card;
+    }
+
+    private static final class BorrowStatusRenderer
+            extends javax.swing.table.DefaultTableCellRenderer {
+        private final int statusColumn;
+
+        private BorrowStatusRenderer(int statusColumn) {
+            this.statusColumn = statusColumn;
+        }
+
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value,
+                                                        boolean selected, boolean focused,
+                                                        int row, int column) {
+            Component cell = super.getTableCellRendererComponent(
+                    table, value, selected, focused, row, column);
+            if (!selected) {
+                int modelRow = table.convertRowIndexToModel(row);
+                String status = String.valueOf(
+                        table.getModel().getValueAt(modelRow, statusColumn));
+                if ("Overdue".equals(status)) {
+                    cell.setForeground(UITheme.RED);
+                } else if ("Due Today".equals(status) || "Due Soon".equals(status)) {
+                    cell.setForeground(UITheme.ORANGE);
+                } else {
+                    cell.setForeground(UITheme.TEXT);
+                }
+            }
+            return cell;
+        }
     }
 
     private JPanel statCard(String label, String value, Color color) {
@@ -229,6 +399,7 @@ public class StudentDashboard extends JFrame {
                         get();
                         UITheme.showSuccess(panel, "Book borrowed successfully.");
                         loadBooks.run();
+                        refreshDashboard();
                     } catch (Exception ex) {
                         Throwable cause = ex.getCause() == null ? ex : ex.getCause();
                         UITheme.showError(panel,
@@ -258,6 +429,7 @@ public class StudentDashboard extends JFrame {
                     try {
                         get();
                         UITheme.showSuccess(panel, "Reservation created.");
+                        refreshDashboard();
                     } catch (Exception ex) {
                         Throwable cause = ex.getCause() == null ? ex : ex.getCause();
                         UITheme.showError(panel,
@@ -322,6 +494,7 @@ public class StudentDashboard extends JFrame {
     private void loadBorrowHistory(DefaultTableModel model, boolean borrowedOnly) {
         model.setRowCount(0);
         try {
+            double finePerDay = new ReturnService().getFinePerOverdueDay();
             for (BorrowRecord record : new BorrowService().findByStudent(student.getId())) {
                 if (borrowedOnly && !"BORROWED".equals(record.getStatus())) {
                     continue;
@@ -339,9 +512,9 @@ public class StudentDashboard extends JFrame {
                                     : record.getDueDate().isEqual(LocalDate.now())
                                             ? "Due Today"
                                             : remaining <= 3 ? "Due Soon" : "Borrowed";
-                    double projectedFine = overdue * ReturnService.FINE_PER_OVERDUE_DAY;
+                    double projectedFine = overdue * finePerDay;
                     model.addRow(new Object[]{
-                            record.getId(), record.getBookTitle(), "",
+                            record.getId(), record.getBookTitle(), record.getBookAuthor(),
                             record.getIssueDate(), record.getDueDate(),
                             remaining >= 0 ? remaining : 0, status,
                             overdue, String.format("$%.2f",

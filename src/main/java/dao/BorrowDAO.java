@@ -85,6 +85,10 @@ public class BorrowDAO {
     }
 
     public void returnBook(int borrowId, LocalDate returnDate, double fineAmount) throws Exception {
+        if (borrowId < 1 || returnDate == null
+                || !Double.isFinite(fineAmount) || fineAmount < 0) {
+            throw new Exception("Return details are invalid.");
+        }
         try (Connection connection = DatabaseConnection.getConnection()) {
             connection.setAutoCommit(false);
             try (PreparedStatement record =
@@ -99,7 +103,7 @@ public class BorrowDAO {
                  PreparedStatement updateBook =
                          connection.prepareStatement(
                                  "UPDATE books SET available_quantity = available_quantity + 1 "
-                                         + "WHERE id = ?");
+                                         + "WHERE id = ? AND available_quantity < total_quantity");
                  PreparedStatement fine =
                          connection.prepareStatement("""
                                  INSERT INTO fine_records(borrow_record_id, student_id, amount, status)
@@ -140,7 +144,7 @@ public class BorrowDAO {
                     if (!recordResult.next()) {
                         throw new Exception("Borrowing record was not found.");
                     }
-                    if ("RETURNED".equals(recordResult.getString("status"))) {
+                    if (!"BORROWED".equals(recordResult.getString("status"))) {
                         throw new Exception("This book has already been returned.");
                     }
                     bookId = recordResult.getInt("book_id");
@@ -189,7 +193,7 @@ public class BorrowDAO {
 
     public List<BorrowRecord> findAll() throws Exception {
         String sql = """
-                SELECT br.*, s.full_name, b.title
+                SELECT br.*, s.full_name, b.title, b.author AS book_author
                 FROM borrow_records br
                 JOIN students s ON s.id = br.student_id
                 JOIN books b ON b.id = br.book_id
@@ -208,7 +212,7 @@ public class BorrowDAO {
 
     public BorrowRecord findById(int borrowId) throws Exception {
         String sql = """
-                SELECT br.*, s.full_name, b.title
+                SELECT br.*, s.full_name, b.title, b.author AS book_author
                 FROM borrow_records br
                 JOIN students s ON s.id = br.student_id
                 JOIN books b ON b.id = br.book_id
@@ -225,7 +229,7 @@ public class BorrowDAO {
 
     public List<BorrowRecord> findByStudent(int studentId) throws Exception {
         String sql = """
-                SELECT br.*, s.full_name, b.title
+                SELECT br.*, s.full_name, b.title, b.author AS book_author
                 FROM borrow_records br
                 JOIN students s ON s.id = br.student_id
                 JOIN books b ON b.id = br.book_id
@@ -254,6 +258,22 @@ public class BorrowDAO {
         }
     }
 
+    public double getFinePerDay() throws Exception {
+        String sql = "SELECT value FROM library_settings WHERE key = 'fine_per_day'";
+        try (Connection connection = DatabaseConnection.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql);
+             ResultSet result = statement.executeQuery()) {
+            if (!result.next()) {
+                throw new Exception("The library fine setting is missing.");
+            }
+            double finePerDay = Double.parseDouble(result.getString("value"));
+            if (!Double.isFinite(finePerDay) || finePerDay < 0) {
+                throw new Exception("The library fine setting is invalid.");
+            }
+            return finePerDay;
+        }
+    }
+
     private BorrowRecord mapRecord(ResultSet result) throws Exception {
         BorrowRecord record = new BorrowRecord();
         record.setId(result.getInt("id"));
@@ -261,6 +281,7 @@ public class BorrowDAO {
         record.setStudentName(result.getString("full_name"));
         record.setBookId(result.getInt("book_id"));
         record.setBookTitle(result.getString("title"));
+        record.setBookAuthor(result.getString("book_author"));
         record.setIssueDate(DateUtil.fromIso(result.getString("issue_date")));
         record.setDueDate(DateUtil.fromIso(result.getString("due_date")));
         record.setReturnDate(DateUtil.fromIso(result.getString("return_date")));

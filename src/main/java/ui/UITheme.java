@@ -80,11 +80,24 @@ public final class UITheme {
     }
 
     public static JPanel card(int radius) {
-        JPanel panel = new JPanel();
-        panel.setBackground(CARD);
-        panel.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(new Color(228, 233, 240)),
-                new EmptyBorder(16, 16, 16, 16)));
+        JPanel panel = new JPanel() {
+            @Override
+            protected void paintComponent(Graphics graphics) {
+                super.paintComponent(graphics);
+                Graphics2D g = (Graphics2D) graphics.create();
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                        RenderingHints.VALUE_ANTIALIAS_ON);
+                g.setColor(CARD);
+                g.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1,
+                        radius, radius);
+                g.setColor(new Color(228, 233, 240));
+                g.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1,
+                        radius, radius);
+                g.dispose();
+            }
+        };
+        panel.setOpaque(false);
+        panel.setBorder(new EmptyBorder(16, 16, 16, 16));
         return panel;
     }
 

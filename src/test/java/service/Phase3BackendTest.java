@@ -274,6 +274,12 @@ public class Phase3BackendTest {
         assertTrue(summary.containsKey("Total Books"));
         assertTrue(summary.containsKey("Issued Books"));
         assertTrue(summary.containsKey("Pending Fines"));
+        assertEquals(new BookDAO().countTotal(), summary.get("Total Books"));
+        assertEquals(new BorrowDAO().countIssued(), summary.get("Issued Books"));
+        assertEquals(new StudentDAO().findAll().size(),
+                summary.get("Registered Students"));
+        assertEquals(5.0, new BorrowDAO().getFinePerDay(), 0.001);
+        assertTrue(!reportService.getCategoryAvailability().isEmpty());
         assertNotNull(fineDAO.findAll());
         assertTrue(fineDAO.sumPending() >= 0.0);
         assertTrue(fineDAO.sumCollected() >= 0.0);

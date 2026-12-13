@@ -5,99 +5,155 @@ import dao.BorrowDAO;
 import model.Book;
 import model.BorrowRecord;
 import service.ReportService;
+import service.ReturnService;
 import ui.UITheme;
+import util.DateUtil;
 
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Map;
 
 public class DashboardPanel extends JPanel {
-    private final JPanel cards = new JPanel(new GridLayout(1, 4, 14, 14));
-    private final DefaultTableModel recentBooks =
-            new DefaultTableModel(new Object[]{"Book", "Author", "Category", "Available"}, 0);
-    private final DefaultTableModel recentTransactions =
-            new DefaultTableModel(new Object[]{"Student", "Book", "Status", "Due Date"}, 0);
-    private final DefaultTableModel overdue =
-            new DefaultTableModel(new Object[]{"Student", "Book", "Due Date", "Status"}, 0);
+    private final JPanel cards = new JPanel(new GridLayout(2, 3, 12, 12));
+    private final DefaultTableModel recentTransactions = readOnlyModel(
+            "Student", "Book", "Issue Date", "Due Date", "Status");
+    private final DefaultTableModel overdue = readOnlyModel(
+            "Student", "Book", "Due Date", "Overdue Days", "Fine");
+    private final DefaultTableModel catalogue = readOnlyModel(
+            "Category", "Titles", "Total Copies", "Available Copies");
+    private final JLabel notice = new JLabel();
 
     public DashboardPanel() {
-        setLayout(new BorderLayout(0, 16));
+        setLayout(new BorderLayout(0, 14));
         setBackground(UITheme.BACKGROUND);
 
-        JPanel header = new JPanel(new BorderLayout());
+        JPanel header = new JPanel(new BorderLayout(20, 0));
         header.setOpaque(false);
-        header.add(UITheme.titleLabel("Library Overview"), BorderLayout.WEST);
+        JPanel welcome = new JPanel();
+        welcome.setOpaque(false);
+        welcome.setLayout(new BoxLayout(welcome, BoxLayout.Y_AXIS));
+        welcome.add(UITheme.titleLabel("Welcome, Admin"));
+        welcome.add(Box.createVerticalStrut(4));
+        welcome.add(UITheme.subtitleLabel(
+                "Your library operations and catalogue at a glance."));
+        header.add(welcome, BorderLayout.WEST);
+        JPanel context = new JPanel();
+        context.setOpaque(false);
+        context.setLayout(new BoxLayout(context, BoxLayout.Y_AXIS));
         JLabel date = new JLabel(LocalDate.now().format(
-                java.time.format.DateTimeFormatter.ofPattern("EEEE, dd MMM yyyy")));
-        date.setForeground(UITheme.MUTED);
-        header.add(date, BorderLayout.EAST);
+                DateTimeFormatter.ofPattern("EEEE, dd MMM yyyy")));
+        date.setForeground(UITheme.TEXT);
+        date.setAlignmentX(Component.RIGHT_ALIGNMENT);
+        notice.setForeground(UITheme.ROYAL);
+        notice.setAlignmentX(Component.RIGHT_ALIGNMENT);
+        context.add(date);
+        context.add(Box.createVerticalStrut(5));
+        context.add(notice);
+        header.add(context, BorderLayout.EAST);
         add(header, BorderLayout.NORTH);
 
-        JPanel center = new JPanel(new BorderLayout(14, 14));
-        center.setOpaque(false);
+        JPanel sections = new JPanel();
+        sections.setOpaque(false);
+        sections.setLayout(new BoxLayout(sections, BoxLayout.Y_AXIS));
         cards.setOpaque(false);
-        center.add(cards, BorderLayout.NORTH);
+        cards.setAlignmentX(Component.LEFT_ALIGNMENT);
+        cards.setMaximumSize(new Dimension(Integer.MAX_VALUE, 228));
+        sections.add(cards);
+        sections.add(Box.createVerticalStrut(14));
 
-        JPanel tables = new JPanel(new GridLayout(1, 2, 14, 14));
-        tables.setOpaque(false);
-        tables.add(tableCard("Recently Added Books", recentBooks));
-        tables.add(tableCard("Recent Transactions", recentTransactions));
+        JPanel activityRow = new JPanel(new GridLayout(1, 2, 12, 12));
+        activityRow.setOpaque(false);
+        activityRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        activityRow.setPreferredSize(new Dimension(900, 290));
+        activityRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 290));
+        activityRow.add(tableCard("Recent Library Activities", recentTransactions));
+        activityRow.add(tableCard("Overdue Books", overdue));
+        sections.add(activityRow);
+        sections.add(Box.createVerticalStrut(14));
+        JPanel catalogueCard = tableCard("Catalogue Overview · Category Availability",
+                catalogue);
+        catalogueCard.setAlignmentX(Component.LEFT_ALIGNMENT);
+        catalogueCard.setPreferredSize(new Dimension(900, 260));
+        catalogueCard.setMaximumSize(new Dimension(Integer.MAX_VALUE, 260));
+        sections.add(catalogueCard);
 
-        JPanel lower = new JPanel(new GridLayout(1, 2, 14, 14));
-        lower.setOpaque(false);
-        lower.add(tableCard("Overdue Books", overdue));
-        lower.add(categoryCard());
-        center.add(tables, BorderLayout.CENTER);
-        center.add(lower, BorderLayout.SOUTH);
-        add(center, BorderLayout.CENTER);
-
+        JScrollPane scroll = new JScrollPane(sections);
+        scroll.setBorder(null);
+        scroll.getViewport().setBackground(UITheme.BACKGROUND);
+        scroll.getVerticalScrollBar().setUnitIncrement(18);
+        add(scroll, BorderLayout.CENTER);
         refresh();
     }
 
     public final void refresh() {
         cards.removeAll();
+        recentTransactions.setRowCount(0);
+        overdue.setRowCount(0);
+        catalogue.setRowCount(0);
         try {
-            Map<String, Object> summary = new ReportService().getDashboardSummary();
-            cards.add(summaryCard("Total Books", summary.get("Total Books").toString(), UITheme.ROYAL));
-            cards.add(summaryCard("Available Books", summary.get("Available Books").toString(), UITheme.GREEN));
-            cards.add(summaryCard("Issued Books", summary.get("Issued Books").toString(), UITheme.ORANGE));
-            cards.add(summaryCard("Registered Students", summary.get("Registered Students").toString(), UITheme.NAVY));
+            ReportService reports = new ReportService();
+            Map<String, Object> summary = reports.getDashboardSummary();
+            cards.add(summaryCard("Total Books", summary.get("Total Books").toString(),
+                    UITheme.ROYAL, "Catalogue copies"));
+            cards.add(summaryCard("Available Books", summary.get("Available Books").toString(),
+                    UITheme.GREEN, "Ready to borrow"));
+            cards.add(summaryCard("Currently Issued", summary.get("Issued Books").toString(),
+                    UITheme.ORANGE, "Active borrowings"));
+            cards.add(summaryCard("Registered Students",
+                    summary.get("Registered Students").toString(),
+                    UITheme.NAVY, "Library members"));
+            cards.add(summaryCard("Overdue Books", summary.get("Overdue Books").toString(),
+                    UITheme.RED, "Require attention"));
+            cards.add(summaryCard("Fine Collection",
+                    String.format("$%.2f", summary.get("Collected Fines")),
+                    UITheme.GREEN, "Paid fines"));
 
-            recentBooks.setRowCount(0);
-            for (Book book : new BookDAO().findAll()) {
-                recentBooks.addRow(new Object[]{
-                        book.getTitle(), book.getAuthor(), book.getCategory(),
-                        book.getAvailableQuantity()
-                });
-                if (recentBooks.getRowCount() >= 5) {
-                    break;
-                }
-            }
-
-            recentTransactions.setRowCount(0);
-            overdue.setRowCount(0);
-            for (BorrowRecord record : new BorrowDAO().findAll()) {
-                recentTransactions.addRow(new Object[]{
-                        record.getStudentName(), record.getBookTitle(), record.getStatus(),
-                        record.getDueDate()
-                });
-                if ("BORROWED".equals(record.getStatus())
-                        && record.getDueDate() != null
-                        && record.getDueDate().isBefore(LocalDate.now())) {
-                    overdue.addRow(new Object[]{
+            List<BorrowRecord> records = new BorrowDAO().findAll();
+            LocalDate today = LocalDate.now();
+            double finePerDay = new ReturnService().getFinePerOverdueDay();
+            int overdueCount = 0;
+            for (BorrowRecord record : records) {
+                if (recentTransactions.getRowCount() < 8) {
+                    recentTransactions.addRow(new Object[]{
                             record.getStudentName(), record.getBookTitle(),
-                            record.getDueDate(), "Overdue"
+                            record.getIssueDate(), record.getDueDate(),
+                            "RETURNED".equals(record.getStatus()) ? "Returned" : "Borrowed"
                     });
                 }
-                if (recentTransactions.getRowCount() >= 8) {
-                    break;
+                if ("BORROWED".equals(record.getStatus())
+                        && record.getDueDate() != null
+                        && record.getDueDate().isBefore(today)) {
+                    long overdueDays = DateUtil.overdueDays(record.getDueDate(), today);
+                    overdue.addRow(new Object[]{
+                            record.getStudentName(), record.getBookTitle(),
+                            record.getDueDate(), overdueDays,
+                            String.format("$%.2f", overdueDays * finePerDay)
+                    });
+                    overdueCount++;
                 }
             }
+            for (ReportService.CategorySummary category : reports.getCategoryAvailability()) {
+                catalogue.addRow(new Object[]{
+                        category.category(), category.titles(),
+                        category.totalCopies(), category.availableCopies()
+                });
+            }
+            notice.setText(overdueCount == 0
+                    ? "●  No overdue books"
+                    : "●  " + overdueCount + " overdue notification"
+                            + (overdueCount == 1 ? "" : "s"));
+            notice.setForeground(overdueCount == 0 ? UITheme.GREEN : UITheme.RED);
         } catch (Exception ex) {
             cards.removeAll();
-            cards.add(summaryCard("Database", "Unavailable", UITheme.RED));
+            cards.add(summaryCard("Dashboard", "Unavailable", UITheme.RED,
+                    "Could not load library data"));
+            notice.setText("Library data could not be refreshed.");
+            notice.setForeground(UITheme.RED);
+            UITheme.showError(this, "Could not load dashboard data: " + ex.getMessage());
         }
         cards.revalidate();
         cards.repaint();
@@ -105,16 +161,26 @@ public class DashboardPanel extends JPanel {
         repaint();
     }
 
-    private JPanel summaryCard(String name, String value, Color color) {
+    private JPanel summaryCard(String name, String value, Color color, String detail) {
         JPanel card = UITheme.card(14);
-        card.setLayout(new BorderLayout());
+        card.setLayout(new BorderLayout(0, 8));
         JLabel label = new JLabel(name);
         label.setForeground(UITheme.MUTED);
+        label.setFont(new Font("Segoe UI", Font.PLAIN, 13));
         JLabel number = new JLabel(value);
-        number.setFont(new Font("Segoe UI", Font.BOLD, 28));
+        number.setFont(new Font("Segoe UI", Font.BOLD, 25));
         number.setForeground(color);
+        JLabel caption = new JLabel(detail);
+        caption.setForeground(UITheme.MUTED);
+        caption.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         card.add(label, BorderLayout.NORTH);
-        card.add(number, BorderLayout.SOUTH);
+        JPanel center = new JPanel();
+        center.setOpaque(false);
+        center.setLayout(new BoxLayout(center, BoxLayout.Y_AXIS));
+        center.add(number);
+        center.add(Box.createVerticalStrut(4));
+        center.add(caption);
+        card.add(center, BorderLayout.CENTER);
         return card;
     }
 
@@ -126,41 +192,18 @@ public class DashboardPanel extends JPanel {
         heading.setForeground(UITheme.TEXT);
         JTable table = new JTable(model);
         UITheme.styleTable(table);
+        table.setAutoCreateRowSorter(true);
         card.add(heading, BorderLayout.NORTH);
         card.add(new JScrollPane(table), BorderLayout.CENTER);
-        card.setPreferredSize(new Dimension(0, 190));
         return card;
     }
 
-    private JPanel categoryCard() {
-        JPanel card = UITheme.card(14);
-        card.setLayout(new BorderLayout());
-        JLabel heading = new JLabel("Book Categories");
-        heading.setFont(new Font("Segoe UI Semibold", Font.BOLD, 15));
-        heading.setForeground(UITheme.TEXT);
-        JPanel chart = new JPanel();
-        chart.setOpaque(false);
-        chart.setLayout(new BoxLayout(chart, BoxLayout.Y_AXIS));
-        try {
-            java.util.Map<String, Integer> categories =
-                    new ReportService().getCategoryCounts();
-            if (categories.isEmpty()) {
-                chart.add(new JLabel("No categories available"));
-            } else {
-                for (java.util.Map.Entry<String, Integer> entry :
-                        categories.entrySet()) {
-                    JLabel line = new JLabel(
-                            entry.getKey() + ": " + entry.getValue());
-                    line.setForeground(UITheme.MUTED);
-                    chart.add(line);
-                }
+    private static DefaultTableModel readOnlyModel(String... columns) {
+        return new DefaultTableModel(columns, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
             }
-        } catch (Exception ex) {
-            chart.add(new JLabel("Category data unavailable"));
-        }
-        card.add(heading, BorderLayout.NORTH);
-        card.add(chart, BorderLayout.CENTER);
-        card.setPreferredSize(new Dimension(0, 190));
-        return card;
+        };
     }
 }
